@@ -9,6 +9,7 @@ import {
   FolderOpen,
   ChevronRight,
   ChevronDown,
+  Loader2,
 } from "lucide-react";
 import Monaco from "@monaco-editor/react";
 import axios from "axios";
@@ -16,6 +17,8 @@ import { BACKEND_URL } from "../config";
 import { Step, File, StepType } from "../types";
 import { parseXml } from "../steps";
 import { processSteps, syncFileContent } from "../helper/fileTreeUtils";
+import { useWebContainer } from "../hooks/useWebContainer";
+import { convertFilesToWebContainerTree, createBasicWebProject } from "../utils/webContainerUtils";
 
 const EditorPage: React.FC = () => {
   const location = useLocation();
@@ -25,8 +28,19 @@ const EditorPage: React.FC = () => {
   const [expandedFolders, setExpandedFolders] = useState<Set<number>>(
     new Set([1])
   );
+  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
 
   const prompt = location.state?.prompt || "";
+  const {
+    container,
+    isBooting,
+    error: webContainerError,
+    url: previewUrl,
+    mountFiles,
+    installDependencies,
+    startDevServer,
+    writeFile
+  } = useWebContainer();
 
   // Mock data for demonstration
   const [steps, setSteps] = useState<Step[]>([]);
@@ -106,20 +120,20 @@ const EditorPage: React.FC = () => {
   async function init() {
     const response = await axios.post(`${BACKEND_URL}/template`, { prompt });
 
-    const { prompts, uiPrompt, template } = response.data;
+    const { prompts, uiPrompt } = response.data;
 
     // Parse the XML response to extract steps
     const parsedSteps = parseXml(uiPrompt);
     setSteps(
-      parsedSteps.map((step, index) => ({
+      parsedSteps.map((step) => ({
         ...step,
         status: "pending",
       }))
     );
 
     //Make a call to chats endpoint to send prompt to the llm
-    const stepsResponse = await axios.post(`${BACKEND_URL}/chat`, {
-      messages: [...prompts, prompt].map((content, index) => ({
+    await axios.post(`${BACKEND_URL}/chat`, {
+      messages: [...prompts, prompt].map((content) => ({
         role: "user",
         content,
       })),
@@ -174,7 +188,55 @@ const EditorPage: React.FC = () => {
 
   useEffect(() => {
     init();
-  }, []);
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Initialize WebContainer with project files
+  useEffect(() => {
+    const initializeWebContainer = async () => {
+      if (!container) return;
+
+      try {
+        setIsPreviewLoading(true);
+
+        // Convert files to WebContainer format
+        const fileTree = convertFilesToWebContainerTree(files);
+
+        // If no files, use basic project structure
+        const projectTree = Object.keys(fileTree).length > 0 ? fileTree : createBasicWebProject();
+
+        // Mount files
+        await mountFiles(projectTree);
+
+        // Install dependencies
+        await installDependencies();
+
+        // Start dev server
+        await startDevServer();
+
+      } catch (error) {
+        console.error('Failed to initialize WebContainer:', error);
+      } finally {
+        setIsPreviewLoading(false);
+      }
+    };
+
+    initializeWebContainer();
+  }, [container, files, mountFiles, installDependencies, startDevServer]);
+
+  // Update file content in WebContainer when files change
+  useEffect(() => {
+    const updateFileInContainer = async () => {
+      if (!container || !selectedFile || selectedFile.type === 'folder') return;
+
+      try {
+        await writeFile(selectedFile.path, selectedFile.content || '');
+      } catch (error) {
+        console.error('Failed to update file in WebContainer:', error);
+      }
+    };
+
+    updateFileInContainer();
+  }, [container, selectedFile, writeFile]);
 
   useEffect(() => {
     // Find the first file in the structure
@@ -258,52 +320,50 @@ const EditorPage: React.FC = () => {
   };
 
   const renderPreview = () => {
-    if (!selectedFile?.content)
-      return <div className="text-gray-400">Select a file to preview</div>;
+    // Show loading state while WebContainer is booting or initializing
+    if (isBooting || isPreviewLoading) {
+      return (
+        <div className="flex items-center justify-center h-full text-gray-400">
+          <div className="flex flex-col items-center space-y-4">
+            <Loader2 className="w-8 h-8 animate-spin" />
+            <span>
+              {isBooting ? 'Initializing WebContainer...' : 'Setting up preview...'}
+            </span>
+          </div>
+        </div>
+      );
+    }
 
-    // Simple preview for HTML/React content
-    if (
-      selectedFile.name.endsWith(".tsx") ||
-      selectedFile.name.endsWith(".html")
-    ) {
+    // Show error state
+    if (webContainerError) {
+      return (
+        <div className="flex items-center justify-center h-full text-red-400">
+          <div className="text-center">
+            <p className="mb-2">Failed to initialize WebContainer</p>
+            <p className="text-sm text-gray-500">{webContainerError}</p>
+          </div>
+        </div>
+      );
+    }
+
+    // Show preview if URL is available
+    if (previewUrl) {
       return (
         <div className="w-full h-full bg-white">
           <iframe
-            srcDoc={`
-              <html>
-                <head>
-                  <script src="https://cdn.tailwindcss.com"></script>
-                  <style>
-                    body { margin: 0; font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Roboto', sans-serif; }
-                  </style>
-                </head>
-                <body>
-                  <div class="min-h-screen bg-gradient-to-br from-blue-600 to-purple-700 text-white">
-                    <header class="container mx-auto px-6 py-8">
-                      <h1 class="text-4xl font-bold text-center">Welcome to Your Website</h1>
-                    </header>
-                    <main class="container mx-auto px-6 py-16">
-                      <div class="text-center">
-                        <p class="text-xl mb-8">This is your AI-generated website!</p>
-                        <button class="bg-white text-blue-600 px-8 py-3 rounded-lg font-semibold hover:bg-gray-100 transition-colors">
-                          Get Started
-                        </button>
-                      </div>
-                    </main>
-                  </div>
-                </body>
-              </html>
-            `}
+            src={previewUrl}
             className="w-full h-full border-0"
-            title="Preview"
+            title="Live Preview"
+            allow="cross-origin-isolated"
           />
         </div>
       );
     }
 
+    // Fallback message
     return (
-      <div className="p-4 text-gray-400">
-        Preview not available for this file type
+      <div className="flex items-center justify-center h-full text-gray-400">
+        <span>Preparing preview...</span>
       </div>
     );
   };

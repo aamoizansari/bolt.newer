@@ -12,6 +12,7 @@
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",
     "@types/react-router-dom": "^5.3.3",
+    "@webcontainer/api": "^1.6.1",
     "axios": "^1.11.0",
     "lucide-react": "^0.344.0",
     "react": "^18.3.1",

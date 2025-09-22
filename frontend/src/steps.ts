@@ -92,13 +92,14 @@ export function parseXml(response: string): Step[] {
         break;
       
       case 'shell':
-      case 'script':
+      case 'script': {
         stepType = StepType.RunScript;
         const command = cleanContent.split('\n')[0] || cleanContent;
         stepTitle = `Run ${command}`;
         stepDescription = `Execute shell command: ${command}`;
         stepPath = null;
         break;
+      }
       
       default:
         stepType = StepType.CreateFile;

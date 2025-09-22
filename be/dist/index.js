@@ -18,9 +18,15 @@ const sdk_1 = __importDefault(require("@anthropic-ai/sdk"));
 const prompts_1 = require("./prompts");
 const node_1 = require("./defaults/node");
 const react_1 = require("./defaults/react");
+const cors_1 = __importDefault(require("cors"));
 const app = (0, express_1.default)();
 const anthropic = new sdk_1.default();
 const model = "claude-3-5-sonnet-20241022";
+app.use((0, cors_1.default)({
+    origin: "*", // Allow all origins for simplicity, adjust as needed
+    methods: "GET,POST,PUT,DELETE",
+    allowedHeaders: "Content-Type,Authorization",
+}));
 app.use(express_1.default.json());
 app.post("/template", (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const prompt = req.body.prompt;
@@ -59,7 +65,7 @@ app.post("/template", (req, res) => __awaiter(void 0, void 0, void 0, function* 
     res.status(403).send("Invalid response, expected 'node' or 'react'");
     return;
 }));
-app.post("/chats", (req, res) => __awaiter(void 0, void 0, void 0, function* () {
+app.post("/chat", (req, res) => __awaiter(void 0, void 0, void 0, function* () {
     const messages = req.body.messages;
     console.log("Messages received:", messages);
     const system = (0, prompts_1.getSystemPrompt)();
